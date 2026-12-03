@@ -147,8 +147,12 @@ protected:
 	int32							OwningSupportStructureIndex;
 public:
 	// If true, this actor will start simulating as a kinematic physics body
-	UPROPERTY(EditAnywhere, Category = "Blast")
+	UPROPERTY(EditAnywhere, Category = "Blast|Kinematic")
 	bool							bIsInitiallyKinematic;
+
+	// A kinematic anchor piece with this many support-pieces or fewer is released and allowed to fall.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blast", meta = (ClampMin = "0", UIMin = "0"))
+	int32 AnchorReleaseNodeCount = 1;
 
 	UPROPERTY(EditAnywhere, Category = "Blast")
 	bool							bSupportedByWorld;
@@ -745,7 +749,7 @@ protected:
 		FVector		ParentActorLinVel;
 		FVector		ParentActorAngVel; // In Radians
 		FVector		ParentActorCOM;
-
+		bool bForceKinematic = false;
 		FBlastActorCreateInfo(const FTransform& Transform_) : Transform(Transform_) {}
 	};
 
@@ -795,7 +799,8 @@ protected:
 	void InitBlastFamily();
 	void UninitBlastFamily();
 	void ShowRootChunks();
-	void InitBodyForActor(FActorData& ActorData, uint32 ActorIndex, const FTransform& ParentActorWorldTransform, FPhysScene* PhysScene, bool bIsFirstActor = false);
+	void InitBodyForActor(FActorData& ActorData, uint32 ActorIndex, const FTransform& ParentActorWorldTransform,
+		FPhysScene* PhysScene, bool bIsFirstActor, bool bForceKinematic = false);
 
 	bool HandlePostDamage(struct NvBlastActor* actor, FName DamageType, const FBlastBaseDamageProgram* DamageProgram = nullptr, const FBlastBaseDamageProgram::FInput* Input = nullptr, struct FScopedSceneLock_Chaos* SceneLock = nullptr);
 	void FillInitialComponentSpaceTransformsFromMesh();
@@ -882,9 +887,9 @@ public:
 	FBlastMeshSceneProxy(const UBlastMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData);
 	virtual ~FBlastMeshSceneProxy() {}
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	/* Not sure what this does but it seems to help with packaging */
+	UPROPERTY()
 	UPhysicsAsset* PhysicsAssetForDebug;
-#endif
 
 	/**
 	* Render physics asset for debug display

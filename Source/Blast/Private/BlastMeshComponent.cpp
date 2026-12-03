@@ -295,8 +295,36 @@ void UBlastMeshComponent::InitBlastFamilyInternal(NvBlastAsset* LLBlastAsset)
 
 	DamageAccelerator = NvBlastExtDamageAcceleratorCreate(LLBlastAsset, 3);
 
-	// Note: Stress solver creation is deferred to first use (in TickStressSolver)
-	// to avoid race conditions with duplicated actors during PIE initialization
+	// Create stress solver if enabled (right after actor created, but before 'StressSolver->notifyActorCreated()' call)
+#if !PLATFORM_ANDROID
+	// Note: Stress solver not available on Android (NvBlastExtStress library requires SSE intrinsics)
+	if (GetUsedStressProperties().bCalculateStress)
+	{
+		StressSolver = Nv::Blast::ExtStressSolver::create(*BlastFamily.Get());
+		if (StressSolver)
+		{
+			if (StressSolver)
+		{
+			const float density = 0.000001f; // 1e-6 kg / cm3
+			// TODO: set each node according to its mass, volume and local transform with setNodeInfo
+			StressSolver->setAllNodesInfoFromLL(density);
+		}
+		else
+		{
+			UE_LOG(LogBlast, Error, TEXT("Failed to create Blast stress solver."));
+		}
+		}
+		else
+		{
+			UE_LOG(LogBlast, Error, TEXT("Failed to create Blast stress solver."));
+		}
+	}
+#else
+	if (GetUsedStressProperties().bCalculateStress)
+	{
+		UE_LOG(LogBlast, Warning, TEXT("Stress solver requested but not available on Android. Ignoring bCalculateStress setting."));
+	}
+#endif
 }
 
 void UBlastMeshComponent::InitBlastFamily()
@@ -2263,14 +2291,30 @@ bool UBlastMeshComponent::HandlePostDamage(NvBlastActor* actor, FName DamageType
 
 		FScopedSceneLock_Chaos WriteLock(GetWorld()->GetPhysicsScene(), EPhysicsInterfaceScopedLockType::Write);
 
+		const bool bParentKinematic = !ParentBodyInstance->bSimulatePhysics;
+		int32 AnchorIdx = INDEX_NONE;
+		uint32 BestNodes = 0;
+		if (bParentKinematic)
+		{
+			for (uint32 i = 0; i < newActorsCount; i++)
+			{
+				const uint32 NumSupportingPieces = NvBlastActorGetGraphNodeCount(newActorsBuffer[i], Nv::Blast::logLL);
+				if (NumSupportingPieces > BestNodes) { BestNodes = NumSupportingPieces; AnchorIdx = i; }
+			}
+			if (BestNodes <= AnchorReleaseNodeCount)
+			{
+				AnchorIdx = INDEX_NONE; // Failsafe for when the number if of pieces remaining is small
+			}
+		}
+
 		BreakDownBlastActor(parentActorIndex);
 		for (uint32 actorIdx = 0; actorIdx < newActorsCount; actorIdx++)
 		{
-			// Setup the new BlastActor, referencing the parent that was deleted.
 			FBlastActorCreateInfo CreateInfo(ParentWorldTransform);
 			CreateInfo.ParentActorLinVel = ParentLinVel;
 			CreateInfo.ParentActorAngVel = ParentAngVel;
 			CreateInfo.ParentActorCOM = ParentCOM;
+			CreateInfo.bForceKinematic = ((int32)actorIdx == AnchorIdx);
 			SetupNewBlastActor(newActorsBuffer[actorIdx], CreateInfo, DamageProgram, Input, DamageType);
 		}
 
@@ -2539,7 +2583,7 @@ void UBlastMeshComponent::SetupNewBlastActor(NvBlastActor* actor, const FBlastAc
 	}
 
 
-	InitBodyForActor(ActorData, actorIndex, CreateInfo.Transform, GetWorld()->GetPhysicsScene(), bIsFirstActor);
+	InitBodyForActor(ActorData, actorIndex, CreateInfo.Transform, GetWorld()->GetPhysicsScene(), bIsFirstActor, CreateInfo.bForceKinematic);
 	ShowActorsVisibleChunks(actorIndex);
 
 	FTransform BodyWorldTransform = ActorData.BodyInstance->GetUnrealWorldTransform();
@@ -2655,7 +2699,7 @@ void UBlastMeshComponent::BreakDownBlastActor(uint32 actorIndex)
 
 void UBlastMeshComponent::InitBodyForActor(FActorData& ActorData, uint32 ActorIndex,
                                            const FTransform& ParentActorWorldTransform, FPhysScene* PhysScene,
-                                           bool bIsFirstActor)
+                                           bool bIsFirstActor, bool bForceKinematic)
 {
 	const UBlastAsset* BlastAsset = GetBlastAsset();
 	const auto& VisibleChunks = ActorData.Chunks;
@@ -2679,6 +2723,7 @@ void UBlastMeshComponent::InitBodyForActor(FActorData& ActorData, uint32 ActorIn
 	
 	bool bContainsRootChunks = false;
 	bool bIsKinematicActor = bIsFirstActor && bIsInitiallyKinematic;
+	bIsKinematicActor |= bForceKinematic;
 	bool bIsAllLeafChunks = true;
 	float ThisChunkVolume = 0.f;
 	for (int32 i = 0; i < VisibleChunks.Num(); i++)
@@ -2720,6 +2765,10 @@ void UBlastMeshComponent::InitBodyForActor(FActorData& ActorData, uint32 ActorIn
 	}
 	else
 	{
+		if (bHasBeenFractured)
+		{
+			//BodyInst->SetResponseToChannel(ECC_Pawn, ECR_Ignore);
+		}
 		if (bShouldAllChildrenChunksBeSmallChunks && bHasBeenFractured)
 		{
 			ActorData.bIsSmallChunk = true;
@@ -2936,27 +2985,6 @@ void UBlastMeshComponent::RefreshDynamicChunkBodyInstanceFromBodyInstance()
 #if !PLATFORM_ANDROID
 void UBlastMeshComponent::TickStressSolver()
 {
-	// Lazy initialization of stress solver on first tick to avoid race conditions during PIE initialization
-	if (!StressSolver && GetUsedStressProperties().bCalculateStress && BlastFamily.IsValid())
-	{
-		StressSolver = Nv::Blast::ExtStressSolver::create(*BlastFamily.Get());
-		if (StressSolver)
-		{
-			const float density = 0.000001f; // 1e-6 kg / cm3
-			StressSolver->setAllNodesInfoFromLL(density);
-		}
-		else
-		{
-			UE_LOG(LogBlast, Warning, TEXT("Failed to create Blast stress solver - stress features will be disabled."));
-			return; // Don't try again
-		}
-	}
-	
-	if (!StressSolver)
-	{
-		return;
-	}
-
 	FVector Gravity;
 #if BLAST_USE_PHYSX
 	Gravity = GetPXScene()->getGravity();
@@ -3111,7 +3139,7 @@ void UBlastMeshComponent::UpdateDebris(int32 ActorIndex, const FTransform& Actor
                                        FScopedSceneLock_Chaos* SceneLock)
 {
 	check(SceneLock);
-
+	
 	const FBlastDebrisProperties& debrisProp = GetUsedDebrisProperties();
 	if (debrisProp.DebrisFilters.IsEmpty())
 	{
@@ -3119,6 +3147,14 @@ void UBlastMeshComponent::UpdateDebris(int32 ActorIndex, const FTransform& Actor
 	}
 
 	FActorData& BlastActor = BlastActors[ActorIndex];
+
+	// Intact/anchored pieces never get a lifetime
+	if (!BlastActor.BodyInstance
+		|| !BlastActor.BodyInstance->bSimulatePhysics
+		|| BlastActor.bIsAttachedToComponent)
+	{
+		return;
+	}
 
 	//skip empty BlastActors and BlastActors with countdown to destroy
 	if (BlastActor.BodyInstance && BlastActor.Chunks.Num() && !BlastActor.TimerHandle.IsValid())
@@ -3493,9 +3529,7 @@ FBlastMeshSceneProxy::FBlastMeshSceneProxy(const UBlastMeshComponent* Component,
 	FBlastMeshSceneProxyBase(Component),
 	FSkeletalMeshSceneProxy(Component, InSkelMeshRenderData)
 {
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	PhysicsAssetForDebug = Component->GetBlastMesh()->PhysicsAsset;
-#endif
 
 	if (Component && Component->bPerBoneMotionBlur)
 	{

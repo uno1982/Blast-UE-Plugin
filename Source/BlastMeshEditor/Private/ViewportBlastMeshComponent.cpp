@@ -63,7 +63,7 @@ void UViewportBlastMeshComponent::InitAllActors()
 		FActorChunkData VisibleChunk;
 		VisibleChunk.ChunkIndex = ChunkIndex;
 		BlastActors[ChunkIndex].Chunks.Add(VisibleChunk);
-		InitBodyForActor(BlastActors[ChunkIndex], ChunkIndex, GetComponentTransform(), GetWorld()->GetPhysicsScene());
+		InitBodyForActor(BlastActors[ChunkIndex], ChunkIndex, GetComponentTransform(), GetWorld()->GetPhysicsScene(),false);
 	}
 	BlastActorsBeginLive = 0;
 	BlastActorsEndLive = ChunkCount;
