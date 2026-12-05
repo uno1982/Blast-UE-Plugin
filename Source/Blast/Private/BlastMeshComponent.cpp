@@ -2263,6 +2263,35 @@ bool UBlastMeshComponent::HandlePostDamage(NvBlastActor* actor, FName DamageType
 
 		FScopedSceneLock_Chaos WriteLock(GetWorld()->GetPhysicsScene(), EPhysicsInterfaceScopedLockType::Write);
 
+		// If a kinematic actor splits, keep the largest fragment (by support graph node count) kinematic as an
+		// anchor so that only the detached pieces start simulating. Skipped if any fragment is still bound to
+		// the world, since world-bound fragments already stay kinematic in InitBodyForActor.
+		int32 AnchorIdx = INDEX_NONE;
+		if (bAnchorLargestFragment && !ParentBodyInstance->bSimulatePhysics)
+		{
+			uint32 BestNodeCount = 0;
+			bool bAnyBoundToWorld = false;
+			for (uint32 i = 0; i < newActorsCount; i++)
+			{
+				if (NvBlastActorIsBoundToWorld(newActorsBuffer[i], Nv::Blast::logLL))
+				{
+					bAnyBoundToWorld = true;
+					break;
+				}
+				const uint32 NodeCount = NvBlastActorGetGraphNodeCount(newActorsBuffer[i], Nv::Blast::logLL);
+				if (NodeCount > BestNodeCount)
+				{
+					BestNodeCount = NodeCount;
+					AnchorIdx = i;
+				}
+			}
+			// Release the anchor once it gets small enough (or if the world already supports a fragment)
+			if (bAnyBoundToWorld || BestNodeCount <= (uint32)FMath::Max(AnchorReleaseNodeCount, 0))
+			{
+				AnchorIdx = INDEX_NONE;
+			}
+		}
+
 		BreakDownBlastActor(parentActorIndex);
 		for (uint32 actorIdx = 0; actorIdx < newActorsCount; actorIdx++)
 		{
@@ -2271,6 +2300,7 @@ bool UBlastMeshComponent::HandlePostDamage(NvBlastActor* actor, FName DamageType
 			CreateInfo.ParentActorLinVel = ParentLinVel;
 			CreateInfo.ParentActorAngVel = ParentAngVel;
 			CreateInfo.ParentActorCOM = ParentCOM;
+			CreateInfo.bForceKinematic = ((int32)actorIdx == AnchorIdx);
 			SetupNewBlastActor(newActorsBuffer[actorIdx], CreateInfo, DamageProgram, Input, DamageType);
 		}
 
@@ -2539,7 +2569,7 @@ void UBlastMeshComponent::SetupNewBlastActor(NvBlastActor* actor, const FBlastAc
 	}
 
 
-	InitBodyForActor(ActorData, actorIndex, CreateInfo.Transform, GetWorld()->GetPhysicsScene(), bIsFirstActor);
+	InitBodyForActor(ActorData, actorIndex, CreateInfo.Transform, GetWorld()->GetPhysicsScene(), bIsFirstActor, CreateInfo.bForceKinematic);
 	ShowActorsVisibleChunks(actorIndex);
 
 	FTransform BodyWorldTransform = ActorData.BodyInstance->GetUnrealWorldTransform();
@@ -2655,7 +2685,7 @@ void UBlastMeshComponent::BreakDownBlastActor(uint32 actorIndex)
 
 void UBlastMeshComponent::InitBodyForActor(FActorData& ActorData, uint32 ActorIndex,
                                            const FTransform& ParentActorWorldTransform, FPhysScene* PhysScene,
-                                           bool bIsFirstActor)
+                                           bool bIsFirstActor, bool bForceKinematic)
 {
 	const UBlastAsset* BlastAsset = GetBlastAsset();
 	const auto& VisibleChunks = ActorData.Chunks;
@@ -2678,7 +2708,7 @@ void UBlastMeshComponent::InitBodyForActor(FActorData& ActorData, uint32 ActorIn
 	}
 	
 	bool bContainsRootChunks = false;
-	bool bIsKinematicActor = bIsFirstActor && bIsInitiallyKinematic;
+	bool bIsKinematicActor = (bIsFirstActor && bIsInitiallyKinematic) || bForceKinematic;
 	bool bIsAllLeafChunks = true;
 	float ThisChunkVolume = 0.f;
 	for (int32 i = 0; i < VisibleChunks.Num(); i++)
@@ -3119,6 +3149,12 @@ void UBlastMeshComponent::UpdateDebris(int32 ActorIndex, const FTransform& Actor
 	}
 
 	FActorData& BlastActor = BlastActors[ActorIndex];
+
+	// Kinematic/anchored actors never get a debris lifetime
+	if (!BlastActor.BodyInstance || !BlastActor.BodyInstance->bSimulatePhysics || BlastActor.bIsAttachedToComponent)
+	{
+		return;
+	}
 
 	//skip empty BlastActors and BlastActors with countdown to destroy
 	if (BlastActor.BodyInstance && BlastActor.Chunks.Num() && !BlastActor.TimerHandle.IsValid())
