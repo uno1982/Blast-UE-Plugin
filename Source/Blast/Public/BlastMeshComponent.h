@@ -154,9 +154,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Blast")
 	bool							bIsInitiallyKinematic;
 
-	// When a kinematic actor fractures, its largest fragment stays kinematic as an anchor and only the detached pieces simulate.
-	// Once the largest fragment has this many support nodes or fewer, it is released and allowed to fall as well.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blast", meta = (ClampMin = "0", UIMin = "0"))
+	// If true, when a kinematic actor fractures, its largest fragment stays kinematic as an anchor and only the detached
+	// pieces simulate. If false, every fragment starts simulating (the original behavior).
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blast", meta = (EditCondition = "bIsInitiallyKinematic", CantUseWithExtendedSupport))
+	bool							bAnchorLargestFragment = true;
+
+	// With bAnchorLargestFragment, once the largest fragment has this many support nodes or fewer, it is released and allowed to fall as well.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Blast", meta = (ClampMin = "0", UIMin = "0", EditCondition = "bIsInitiallyKinematic && bAnchorLargestFragment", CantUseWithExtendedSupport))
 	int32							AnchorReleaseNodeCount = 1;
 
 	UPROPERTY(EditAnywhere, Category = "Blast")
