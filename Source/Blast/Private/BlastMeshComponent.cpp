@@ -2284,7 +2284,7 @@ bool UBlastMeshComponent::HandlePostDamage(NvBlastActor* actor, FName DamageType
 		// anchor so that only the detached pieces start simulating. Skipped if any fragment is still bound to
 		// the world, since world-bound fragments already stay kinematic in InitBodyForActor.
 		int32 AnchorIdx = INDEX_NONE;
-		if (!ParentBodyInstance->bSimulatePhysics)
+		if (bAnchorLargestFragment && !ParentBodyInstance->bSimulatePhysics)
 		{
 			uint32 BestNodeCount = 0;
 			bool bAnyBoundToWorld = false;
