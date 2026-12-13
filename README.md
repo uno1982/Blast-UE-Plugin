@@ -12,9 +12,10 @@ NVIDIA Blast destruction plugin for **Unreal Engine 4.27** with PhysX physics.
 
 | UE Version | Branch |
 |------------|--------|
+| UE 5.9 | `5.9-android-support` |
 | UE 5.8 | `5.8-android-support` |
 | UE 5.7 | `5.7-android-support` |
-| UE 5.5 | `UE5-android-support` |
+| UE 5.5 | `5.5-android-support` |
 | UE 5.4 | `5.4-android-support` |
 | UE 5.1 | `5.1-android-support` |
 | UE 4.27 | `4.27-android-support` (this branch) |
