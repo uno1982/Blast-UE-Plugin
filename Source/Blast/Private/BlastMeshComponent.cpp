@@ -3521,14 +3521,8 @@ FPrimitiveSceneProxy* UBlastMeshComponent::CreateSceneProxy()
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MinLODIndex = ComputeMinLOD();
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
-		{
-			Result = ::new FBlastMeshSceneProxy(this, SkelMeshRenderData);
-		}
+		// UE 5.9 no longer splits sections by bone count, so there is no max-bones check here (the engine dropped it too).
+		Result = ::new FBlastMeshSceneProxy(this, SkelMeshRenderData);
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -3548,14 +3542,45 @@ FBlastMeshSceneProxy::FBlastMeshSceneProxy(const UBlastMeshComponent* Component,
 	PhysicsAssetForDebug = Component->GetBlastMesh()->PhysicsAsset;
 #endif
 
+#if ENABLE_MESH_COMPONENT_DEBUG_RENDERING
+	// The engine draws the whole physics asset itself from this data. Blast draws its own
+	// per-chunk collision (DrawBlastChunkCollision), so drop the engine's copy to avoid drawing both.
+	DebugDrawCollisionData.Reset();
+#endif
+
 	if (Component && Component->bPerBoneMotionBlur)
 	{
 		bAlwaysHasVelocity = true;
 	}
 }
 
-void FBlastMeshSceneProxy::DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector,
-                                                 const FEngineShowFlags& EngineShowFlags) const
+void FBlastMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView*>& Views,
+                                                  const FSceneViewFamily& ViewFamily, uint32 VisibilityMap,
+                                                  FMeshElementCollector& Collector) const
+{
+	FSkeletalMeshSceneProxy::GetDynamicMeshElements(Views, ViewFamily, VisibilityMap, Collector);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// The engine no longer calls DebugDrawPhysicsAsset (final since 5.9), so draw chunk collision per view here.
+	if (FSkeletalMeshSceneProxy::MeshObject)
+	{
+		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		{
+			if (VisibilityMap & (1 << ViewIndex))
+			{
+				DrawBlastChunkCollision(ViewIndex, Collector, ViewFamily.EngineShowFlags);
+			}
+		}
+	}
+#endif
+
+#if WITH_EDITOR
+	RenderDebugLines(Views, ViewFamily, VisibilityMap, Collector);
+#endif
+}
+
+void FBlastMeshSceneProxy::DrawBlastChunkCollision(int32 ViewIndex, FMeshElementCollector& Collector,
+                                                   const FEngineShowFlags& EngineShowFlags) const
 {
 	FMatrix ProxyLocalToWorld, WorldToLocal;
 	if (!GetWorldMatrices(ProxyLocalToWorld, WorldToLocal))

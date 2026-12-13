@@ -899,15 +899,11 @@ public:
 #endif
 
 	/**
-	* Render physics asset for debug display
+	* Render per-chunk collision for debug display.
+	* UE 5.9 made FSkeletalMeshSceneProxy::DebugDrawPhysicsAsset final and stopped calling it,
+	* so this is invoked from our own GetDynamicMeshElements instead.
 	*/
-	virtual void DebugDrawPhysicsAsset(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const override;
+	void DrawBlastChunkCollision(int32 ViewIndex, FMeshElementCollector& Collector, const FEngineShowFlags& EngineShowFlags) const;
 
-#if WITH_EDITOR
-	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override
-	{
-		FSkeletalMeshSceneProxy::GetDynamicMeshElements(Views, ViewFamily, VisibilityMap, Collector);
-		RenderDebugLines(Views, ViewFamily, VisibilityMap, Collector);
-	}
-#endif
+	virtual void GetDynamicMeshElements(const TArray<const FSceneView*>& Views, const FSceneViewFamily& ViewFamily, uint32 VisibilityMap, FMeshElementCollector& Collector) const override;
 };
