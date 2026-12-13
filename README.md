@@ -10,6 +10,7 @@ NVIDIA Blast destruction plugin for **Unreal Engine 5** with full Android ARM64 
 
 | UE Version | Branch | Status |
 |------------|--------|--------|
+| UE 5.9 | `5.9-android-support` | ✅ Full |
 | UE 5.8 | `5.8-android-support` | ✅ Full |
 | UE 5.7 | `5.7-android-support` | ✅ Full |
 | UE 5.5 | `5.5-android-support` (this branch) | ✅ Full |
